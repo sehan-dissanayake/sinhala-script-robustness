@@ -1,0 +1,1217 @@
+% =============================================================================
+%  EACL 2027 Student Research Workshop, long paper (research paper track).
+%  Anonymous review version. Compile with pdfLaTeX (pdflatex, bibtex,
+%  pdflatex, pdflatex). Sinhala text is included as small vector PDFs from
+%  sinhala/, made once with XeLaTeX by sinhala/make_glyphs.py.
+%  All numbers come from data/numbers.json, written by scripts/make_assets.py.
+% =============================================================================
+\documentclass[11pt]{article}
+\usepackage[review]{acl}
+
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+
+% ---- Sinhala snippets ----------------------------------------------------------
+% Every snippet PDF carries the same strut, so one height and one baseline
+% shift fit all of them.
+\makeatletter
+\newcommand{\sinhala}[1]{%
+  \raisebox{-0.31\height}{\includegraphics[height=1.42\dimexpr\f@size pt\relax]{sinhala/#1}}}
+\makeatother
+
+% ---- helpers --------------------------------------------------------------------
+\newcommand{\rom}[1]{\textit{#1}}             % Romanized Sinhala in running text
+\newcommand{\bpb}{BPB}
+\newcommand{\bpw}{BPW}
+\newcommand{\nofull}{$^{\circ}$}              % first token not scored
+\newcommand{\anonrepo}{\url{https://anonymous.4open.science/r/sinhala-script-robustness-llm}}
+\makeatletter
+\newcommand{\rows}[1]{\@@input #1 }           % table bodies written by the scripts
+\makeatother
+
+\definecolor{sincol}{HTML}{0B62A4}
+\definecolor{romcol}{HTML}{D1495B}
+
+% float placement
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\dblfloatpagefraction}{0.75}
+
+\title{Re-measuring the Gap Between Native-Script and Romanized Sinhala\\in Small Language Models}
+
+\author{Anonymous EACL SRW submission}
+
+\begin{document}
+\maketitle
+
+% =============================================================================
+\begin{abstract}
+Formal Sinhala is written in its own script, but much informal writing online
+uses Latin letters, which we call Romanized Sinhala. A recent benchmark used
+perplexity to report that open language models are about 312 times worse on
+Romanized Sinhala than on the Sinhala script. Perplexity is an average over
+tokens, and the tokenizers we study cut a Sinhala-script sentence into 2 to 7
+times more tokens than its Romanized form. We re-score 31 open models (0.35B to 14.7B
+parameters) on the benchmark's 500 parallel sentences and reproduce its
+perplexities to a median difference of 0.05\%. We then split the perplexity
+ratio exactly into a part caused by the different token counts and a part
+caused by a different cost per word. The token-count part explains 92\% to
+102\% of the mean log ratio, depending on the set of models. Per word, the
+median model needs only 6\% to 15\% more bits for the Romanized text. We also
+test eleven instruction-tuned models on SinhalaMMLU and SOLD, with every item
+given once in each script. Romanization lowers the accuracy of the stronger
+models by up to 15.5 points, shrinks the spread between models on SinhalaMMLU
+from 22.4 to 6.7 points, and removes about half of the offensive-language
+detection signal. This happens even though the Romanized input is shorter in
+tokens for every model.
+\end{abstract}
+
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Sinhala is an Indo-Aryan language spoken by more than 17 million people,
+almost all of them in Sri Lanka \citep{desilva-2019-survey}. Formal text uses
+the Sinhala script. Chat, comments and social media posts are often written in
+Latin letters instead. This form is called Romanized Sinhala, or Singlish in
+Sri Lanka. It has no standard spelling, so \sinhala{si-kohomada} (``how are
+you'') can be typed as \rom{kohomada}, \rom{kohomd} or \rom{kohomade}. Recent
+Sinhala benchmarks use only the Sinhala script
+\citep{pramodya-etal-2025-sinhalammlu,ranasinghe-etal-2025-sold}. A model can
+therefore score well on them without ever being tested on the form of the
+language that many users type.
+
+\citet{rajapakse-weerasinghe-2026-script} gave the first measurement of this
+gap. They scored 24 open models on 500 parallel sentences with perplexity. They
+found a median perplexity ratio of 312 between the Romanized and the Sinhala
+version of the same text, and no relation between model size and perplexity.
+Perplexity is the exponential of the average loss per token. In our pool, a
+Sinhala-script word takes 4.3 to 14.2 tokens, while a Romanized word takes
+about two. The same sentence probability spread over more tokens gives a lower
+perplexity. A perplexity ratio between the two scripts therefore mixes two
+things. One is how much probability a model gives to the text. The other is how
+many pieces its tokenizer cuts the text into.
+
+This paper separates the two and then asks whether the script gap matters for
+real tasks. We make three contributions.
+\begin{itemize}\itemsep1pt
+\item We re-score the same sentences with 31 models, reproduce the published
+perplexities, and split the perplexity ratio exactly into a token-count term and
+a per-unit term (\S\ref{sec:intrinsic}). Per word, the token-count term explains
+almost all of the ratio.
+\item To our knowledge, we give the first paired downstream evaluation of script
+choice for Sinhala. Eleven instruction-tuned models answer every item of SinhalaMMLU and
+SOLD once in each script (\S\ref{sec:downstream}). Models that are strong on
+the Sinhala script lose much of their advantage when the input is romanized.
+\item We release a Sinhala-to-Latin transliterator, chosen against about
+455{,}000 human-written reference items, together with all code and per-item
+model outputs.
+\end{itemize}
+
+% =============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Sinhala evaluation.}
+Sinhala is a low-resource language \citep{joshi-etal-2020-state,
+ranathunga-de-silva-2022-languages}. Its recent evaluation sets, such as
+SinhalaMMLU \citep{pramodya-etal-2025-sinhalammlu} and the Sinhala Offensive
+Language Dataset, SOLD \citep{ranasinghe-etal-2025-sold}, use only the Sinhala
+script. Work on Romanized Sinhala has mostly trained task models for it
+\citep{chamikara-sumanathilaka-2026}. Sinhala transliteration tools mostly
+convert Latin letters into the Sinhala script \citep{de-mel-etal-2025-sinhala,
+sumanathilaka-etal-2025-swabhasha}. The Swa-bhasha Resource Hub
+\citep{sumanathilaka-etal-2025-swabhasha} collects human-written Romanized
+Sinhala and lists 15.7 accepted spellings per word on average.
+
+\paragraph{Romanized text in other languages.}
+For other South Asian languages, Romanized text has been studied mainly as a
+data and transliteration problem \citep{roark-etal-2020-processing}. RomanSetu
+\citep{husain-etal-2024-romansetu} shows that romanization can help models that
+are trained for it. We study models without such training.
+\citet{khullar-etal-2026-script} find that model triage of real Hindi and
+Telugu health messages is worse when the messages are Romanized. This is the
+closest result to ours.
+
+\paragraph{Comparing models with different tokenizers.}
+Bits per byte divides the loss by a property of the text, so it can compare
+models whose tokenizers differ \citep{gao-etal-2020-pile,
+magnusson-etal-2024-paloma}. Earlier work compared languages by the total loss
+of parallel text, because the content is the same
+\citep{cotterell-etal-2018-languages, mielke-etal-2019-kind}. UTF-8 byte counts
+for the same content differ widely between scripts
+\citep{arnett-etal-2024-bit}, and tokenizers treat languages unequally
+\citep{rust-etal-2021-good,petrov-etal-2023-tokenizers,ahia-etal-2023-languages,
+velayuthan-sarveswaran-2025-egalitarian}. Sinhala vocabularies such as those of
+HelaBERT \citep{ekanayake-desilva-2026-helabert} and SinLlama
+\citep{aravinda-etal-2025-sinllama} cut the number of tokens per Sinhala-script
+word. We use these ideas to re-read a published cross-script benchmark.
+
+% =============================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{The paired design}
+\label{sec:design}
+
+Every comparison in this paper is within one model and over the same content.
+Each test item exists in two versions, one in the Sinhala script and one in
+Latin letters. A model sees both versions with the same English instruction and
+the same answer options in the same order. We then compare its two results on
+the same item. Figure~\ref{fig:design} shows this for one item. Because the
+content, the model and the prompt wrapper are fixed, the only thing that
+changes is the script.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!45, rounded corners=2pt, line width=0.5pt, inner sep=3.5pt, align=center},
+  arr/.style={-{Stealth[length=4pt]}, line width=0.6pt, draw=black!60}]
+\node[box, text width=0.93\columnwidth, align=left, fill=black!3] (item) {%
+  \textbf{One test item} \hfill\textcolor{black!60}{(illustrative)}\\[2pt]
+  \textcolor{sincol}{\textbf{S}}\enspace\sinhala{si-exq}\\[1pt]
+  \textcolor{romcol}{\textbf{R}}\enspace\rom{lookayee wishaalathama mahaadwiipaya kumakda?}\\[2pt]
+  \textcolor{black!65}{``What is the largest continent in the world?''\ Options are converted the same way.}};
+\node[box, below=0.40cm of item.south west, anchor=north west, text width=0.425\columnwidth, draw=sincol!70, fill=sincol!5]
+  (ps) {English instruction\\+ item and options in \textcolor{sincol}{\textbf{S}}};
+\node[box, below=0.40cm of item.south east, anchor=north east, text width=0.425\columnwidth, draw=romcol!70, fill=romcol!5]
+  (pr) {English instruction\\+ item and options in \textcolor{romcol}{\textbf{R}}};
+\node[box, below=0.40cm of item.south |- ps.south, anchor=north, text width=0.93\columnwidth] (model)
+  {The same model answers both prompts (zero-shot, greedy decoding)};
+\node[box, below=0.40cm of model, text width=0.93\columnwidth, fill=black!3] (cmp)
+  {Paired comparison of the two answers, over all items\\
+   (McNemar test for accuracy, paired bootstrap for MCC)};
+\draw[arr] (ps.north |- item.south) -- (ps.north);
+\draw[arr] (pr.north |- item.south) -- (pr.north);
+\draw[arr] (ps.south) -- (ps.south |- model.north);
+\draw[arr] (pr.south) -- (pr.south |- model.north);
+\draw[arr] (model) -- (cmp);
+\end{tikzpicture}
+\caption{The paired design. \textcolor{sincol}{\textbf{S}} is the Sinhala-script
+version and \textcolor{romcol}{\textbf{R}} the Romanized version of the same item.
+The item shown was written by us for illustration and is not from a benchmark.}
+\label{fig:design}
+\end{figure}
+
+\subsection{Data}
+\label{sec:data}
+
+\paragraph{Intrinsic corpus.}
+For language modeling we use the 500 parallel sentence pairs of
+\citet{rajapakse-weerasinghe-2026-script}. Its Romanized side comes with the
+corpus and is not produced by our transliterator. It uses informal spellings
+such as \rom{mn} and \rom{nah}. Both sides have 3{,}035 whitespace-separated
+words. In 19 pairs the word counts differ by one or two, mostly because of
+spaces around punctuation, but the totals are equal.
+
+\paragraph{Downstream tasks.}
+We use every item of two tasks, with no sampling. SinhalaMMLU
+\citep{pramodya-etal-2025-sinhalammlu} is a multiple-choice exam benchmark in
+the style of MMLU \citep{hendrycks-etal-2021-mmlu}. We use the full set of
+6{,}879 items, which we obtained from its authors. It covers six subject
+domains and three difficulty levels. Of its items, 2{,}145 have five options and
+the rest have four, so random guessing scores 23.4\%. SOLD
+\citep{ranasinghe-etal-2025-sold} is a binary offensive-language detection
+task. Its 2{,}500-item test split is 40.6\% offensive, so always answering
+``not offensive'' gives 59.4\% accuracy. Together this gives 9{,}379 items and
+18{,}758 prompts per model.
+
+\paragraph{The Romanized version of the downstream items.}
+No human-written Romanized version of these tasks exists, so we wrote a
+rule-based transliterator. Sinhala is an abugida. A consonant letter carries a
+default vowel, a vowel sign replaces that vowel, and another sign removes it
+(Appendix~\ref{app:sinhala}). Our transliterator reads these units and writes
+each one as people commonly type it, for example \sinhala{si-tha} as \rom{th}
+and \sinhala{si-wa} as \rom{w}. We compared four methods. They are ours,
+Aksharamukha \citep{rajan-2024-aksharamukha}, uroman
+\citep{hermjakob-etal-2018-box}, and the web romanizer released with the
+Sinhala part of Global PIQA \citep{desilva-ranathunga-2026-sinhalapiqa}. The
+references come from the Swa-bhasha Resource Hub. Two sets are human-written,
+4{,}397 social media sentences and 450{,}587 lexicon words with several accepted
+spellings each. The third set has 300{,}000 machine-augmented sentences, which
+we use only as a cross-check. Against the closest accepted spelling, our
+character error rates are 0.182, 0.121 and 0.112 on the three sets. The web
+romanizer is as good on the social media sentences (0.182) once its \rom{v} is
+rewritten as \rom{w}, and second on the other two sets (0.133 and 0.114). It
+also returns no output for 0.33\% of the lexicon words. Appendix~\ref{app:translit}
+gives the full comparison and an analysis of the remaining differences.
+
+\subsection{Models}
+\label{sec:models}
+
+The language modeling part uses 31 decoder-only models from 0.35B to 14.7B
+parameters (Appendix~\ref{app:models}). They come from the Llama
+\citep{grattafiori-etal-2024-llama3}, Qwen \citep{bai-etal-2023-qwen,
+yang-etal-2024-qwen2,yang-etal-2025-qwen3}, Gemma \citep{gemmateam-2024-gemma,
+gemmateam-2024-gemma2}, Mistral \citep{jiang-etal-2023-mistral}, BLOOM
+\citep{bigscience-2022-bloom}, OPT \citep{zhang-etal-2022-opt}, Pythia
+\citep{biderman-etal-2023-pythia}, Phi \citep{abdin-etal-2024-phi4} and other
+families. Twenty-four of them are exactly the models of
+\citet{rajapakse-weerasinghe-2026-script}. We added three newer base models and
+four instruction-tuned models. Separately, we scored SinLlama
+\citep{aravinda-etal-2025-sinllama} and Llama-3-8B, the model it was built from
+(\S\ref{sec:sinllama}). These two are not part of the pool of 31, so 33 models
+were scored in total. The downstream part uses the eleven instruction-tuned
+models of Table~\ref{tab:main}, because the tasks need a model that follows an
+answer format.
+
+\subsection{Prompts and statistics}
+\label{sec:stats}
+
+Downstream prompts are zero-shot. The instruction is in English and the item is
+in Sinhala, so only the item text changes between the two conditions. Each
+prompt goes through the model's chat template where it has one. Decoding is greedy with at most
+40 new tokens. We chose the template from three candidates in a small pilot
+with nine models, both scripts and 20 items per task. On SinhalaMMLU the chosen
+template had the highest pilot accuracy and was the only one with no unreadable
+answers, and we used it for both tasks. The pilot items were taken from the test sets. Removing them changes no
+reported gap by more than 0.16 points (Appendix~\ref{app:prompts}). An answer
+that cannot be read counts as wrong.
+
+For accuracy we use McNemar's test with continuity correction
+\citep{mcnemar-1947}. For the Matthews correlation coefficient (MCC) on SOLD and
+for all confidence intervals we use a paired bootstrap over items with 10{,}000
+resamples. Within each task we correct $p$-values across the eleven models with
+Holm's method \citep{holm-1979, dror-etal-2018-hitchhikers}. We report MCC for
+SOLD because its classes are unbalanced, so accuracy stays near the majority
+baseline even for a model that has learned little \citep{chicco-jurman-2020}.
+
+A model that only guesses in the Sinhala script has nothing to lose under
+romanization. Its gap is near zero for that reason alone, and averaging it with
+the other models pulls the average gap towards zero. We therefore call a model
+\emph{competent} on a task if its Sinhala-script accuracy is above chance at
+$p < 0.01$ and it gives the same answer to no more than 90\% of the items. Six
+of the eleven models are competent on SinhalaMMLU and five on SOLD. We still
+report all eleven models everywhere.
+
+% =============================================================================
+\section{Language Modeling Results}
+\label{sec:intrinsic}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_intrinsic.pdf}
+\caption{Sinhala-script perplexity mostly reflects the tokenizer. (a) Perplexity
+against tokens per Sinhala-script word for the 31 models. (b) Rank by perplexity
+against rank by bits per byte. Points on the dashed line would rank the same way
+under both metrics. (c) The exact split of the mean $\log_2$ perplexity ratio
+(Romanized over Sinhala script) for the 24 models of
+\citet{rajapakse-weerasinghe-2026-script}, in three text units. The percentage
+under each unit is the share of the token-count term.}
+\label{fig:intrinsic}
+\end{figure*}
+
+
+\subsection{Metrics and units}
+\label{sec:metrics}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_per_word.pdf}
+\caption{Bits per word for the same 500 sentences in each script, for the 31
+models and for SinLlama with its base model. Models are sorted by Sinhala-script
+cost. \nofull{} marks models whose first token is not scored
+(\S\ref{sec:metrics}). The arrow shows the effect of the Sinhala adaptation.}
+\label{fig:perword}
+\end{figure}
+
+
+For one model and one script we add up the negative log-likelihood of all 500
+sentences, in bits, and call it $N$. Bits per byte (\bpb) divides $N$ by the
+number of UTF-8 bytes, and bits per word (\bpw) divides it by the number of
+words. These metrics take the token count out of the denominator. The numerator
+$N$ still depends on the tokenizer, because each model predicts its own tokens.
+So these metrics are tokenizer-normalized, not tokenizer-independent.
+
+Within one script all models see the same text, so the unit does not change how
+models rank. The unit matters when the two scripts are compared. The Sinhala
+side has 43{,}152 bytes and 16{,}278 code points. The Romanized side has
+18{,}731 bytes and 18{,}679 code points. Every Sinhala code point takes three
+bytes in UTF-8, while spaces, digits and Latin letters take one. Code points
+do not match either, because a Sinhala syllable and its Latin spelling rarely
+have the same length. For example, \sinhala{si-ka} is one code point and
+\rom{ka} two letters, while \sinhala{si-khal} is two code points and \rom{k}
+one letter. Only the word count is the same in both scripts. Dividing $N$ by the same number of words is the
+same as comparing the total bits for the same content, as in
+\citet{cotterell-etal-2018-languages}. We therefore use bits per word whenever
+we compare the two scripts.
+
+\paragraph{The first token.}
+To reproduce the benchmark we used its scoring protocol. Each sentence is
+scored on its own, and the loss covers every token except the first, which has
+no context. Fourteen of the 31 tokenizers add a start-of-text token, so every
+real token of the sentence is scored. The other 17 add no start token, so the
+first real token is never scored. We cannot re-run these models, so we report
+every main result both for all 31 models and for the 14 fully scored ones.
+Appendix~\ref{app:firsttoken} gives the details and a check on two small models.
+
+\subsection{Reproduction}
+\label{sec:repro}
+
+On the 24 shared models, our perplexities differ from the published values by a
+median of 0.05\% on the Sinhala script and 0.004\% on Romanized text. Our median
+ratio is 312.3, the same as the published one (Appendix~\ref{app:repro}). Any
+change in the conclusions below therefore comes from the metric, not from a
+different run.
+
+\subsection{Perplexity follows the tokenizer}
+\label{sec:pplfert}
+
+
+Across the 31 models, Sinhala-script perplexity and Sinhala-script bits per
+byte are not related (Spearman $\rho = 0.08$, $p = 0.68$). Only one of the five
+best models by perplexity is among the five best by bits per byte. Gemma-2-9B
+ranks 26th by perplexity and 2nd by bits per byte (Figure~\ref{fig:intrinsic}b).
+Perplexity instead follows the number of tokens per Sinhala-script word
+($\rho = -0.87$, $p < 10^{-9}$, Figure~\ref{fig:intrinsic}a). The 14 fully
+scored models show the same pattern ($\rho = 0.19$ and $-0.76$).
+
+
+\subsection{Splitting the perplexity ratio}
+\label{sec:decomp}
+
+Let $T$ be the number of scored tokens and $U$ the number of text units, such
+as bytes or words. For one model and one script,
+$\log_2 \mathrm{PPL} = N/T = (N/U)(U/T) = b\,x$, where $b$ is bits per unit and
+$x$ is units per token. For the change from the Sinhala script ($s$) to
+Romanized text ($r$), the following identity holds exactly.
+\begin{equation}
+\log_2 \frac{\mathrm{PPL}_r}{\mathrm{PPL}_s}
+= \underbrace{\bar{b}\,(x_r - x_s)}_{\text{token-count term}}
++ \underbrace{\bar{x}\,(b_r - b_s)}_{\text{per-unit term}}
+\label{eq:decomp}
+\end{equation}
+Here $\bar{b}$ and $\bar{x}$ are the averages over the two scripts. The first
+term is the change caused only by cutting the text into a different number of
+tokens per unit. The second term is the change in bits per unit of text.
+
+The identity holds for any unit, but the split depends on the unit. With bytes,
+the change in byte count between the scripts ends up inside the per-unit term.
+Table~\ref{tab:decomp} and Figure~\ref{fig:intrinsic}c give the split for
+bytes, code points and words. The table uses means of the $\log_2$ ratio over
+models, because means of the two terms add up to the mean of the total, while
+medians do not. The mean $\log_2$ ratio is 8.39 bits on the 24 shared models,
+which equals a geometric mean ratio of 336. This is close to the published
+median ratio of 312, but it is a different statistic.
+
+With words, the only unit with the same count in both scripts, the token-count
+term explains 102\% of the mean ratio on the 24 shared models, 99\% on all 31,
+and 92\% on the 14 fully scored models. A share above 100\% means that the
+per-unit term is negative. On average these models assign slightly fewer bits
+to the Romanized version, and the token-count term is then larger than the
+total. With bytes, the share falls to 38--46\%, because the byte split counts
+the byte difference between the scripts as a loss in the model.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}l rrr rrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{24 shared models}} & \multicolumn{3}{c}{\textbf{14 fully scored}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Unit} & tok. & unit & \% & tok. & unit & \% \\
+\midrule
+\rows{tables/tab_decomp.tex}
+\midrule
+Total & \multicolumn{3}{c}{8.39} & \multicolumn{3}{c}{8.26} \\
+\bottomrule
+\end{tabular}
+\caption{Exact split of the mean $\log_2$ perplexity ratio (Romanized over
+Sinhala script) by Equation~\ref{eq:decomp}, in bits. ``tok.'' is the
+token-count term, ``unit'' the per-unit term, and ``\%'' the token-count term as
+a share of the total. ``Total'' is the mean $\log_2$ ratio. The fully scored models are those whose
+first token is scored (\S\ref{sec:metrics}). Appendix~\ref{app:firsttoken}
+gives the values for all 31 models.}
+\label{tab:decomp}
+\end{table}
+
+\subsection{Cost per word in the two scripts}
+\label{sec:perword}
+
+Figure~\ref{fig:perword} compares bits per word directly. On all 31 models the
+median model needs 1.1 more bits per Romanized word, or 6\% more in total. On
+the 14 fully scored models the median is 3.1 bits, or 15\% more. Twelve of the
+31 models need fewer bits for the Romanized text, but eight of these twelve are
+models whose first token is not scored. Among the 14 fully scored models, four
+need fewer bits. A gap of 1.1 to 3.1 bits per word means that each Romanized
+word is about 2 to 9 times less likely under the median model. This is a real
+gap, but it is far smaller than the 312-fold perplexity ratio suggests.
+
+The two scripts differ in another way. Sinhala-script cost ranges from 16.3 to
+34.1 bits per word across models, while Romanized cost ranges only from 20.3 to
+25.7. In a linear fit, one bit per word of improvement on the Sinhala script
+goes with only 0.14 bits on Romanized text ($R^2 = 0.19$). As a result, the
+models that are best on the Sinhala script have the largest per-word gaps
+($\rho = -0.88$ on all 31 and $-0.98$ on the fully scored 14).
+
+
+\subsection{Model size}
+\label{sec:size}
+
+\begin{table*}[t]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l r rr r c r rr rr r@{}}
+\toprule
+& & \multicolumn{5}{c}{\textbf{SinhalaMMLU} (6{,}879 items)} & \multicolumn{5}{c}{\textbf{SOLD} (2{,}500 items)} \\
+\cmidrule(lr){3-7}\cmidrule(lr){8-12}
+& \textbf{Size} & \multicolumn{2}{c}{Accuracy (\%)} & & & & \multicolumn{2}{c}{Accuracy (\%)} & \multicolumn{2}{c}{MCC} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
+\textbf{Model} & \textbf{(B)} & S & R & $\Delta$ & 95\% CI & $p_{\text{Holm}}$ & S & R & S & R & $p_{\text{Holm}}$ \\
+\midrule
+\rows{tables/tab_main.tex}
+\bottomrule
+\end{tabular}
+\caption{Downstream results, ordered by model size. S is the Sinhala-script
+condition and R the Romanized one. For SinhalaMMLU, $\Delta$ is S minus R
+accuracy in points, with its 95\% paired bootstrap interval (not corrected for
+multiple testing) and the Holm-corrected McNemar $p$-value. For SOLD, $p$ is for
+the change in MCC (paired bootstrap, Holm-corrected). Unreadable answers count as
+wrong, which explains the very low SOLD accuracy of the two smallest models.
+$^{\ast}$ marks models that are competent on SinhalaMMLU (\S\ref{sec:stats}).}
+\label{tab:main}
+\end{table*}
+
+
+In line with \citet{rajapakse-weerasinghe-2026-script}, parameter count is not
+related to Sinhala-script perplexity ($\rho = 0.15$, $p = 0.42$). It is related
+to Sinhala-script bits per byte ($\rho = -0.55$, $p = 0.001$), and also on the
+24 shared models alone ($\rho = -0.42$, $p = 0.04$). On the 14 fully scored
+models the relation is weaker and not significant ($\rho = -0.44$, $p = 0.12$).
+On Romanized text it is not significant in any set ($\rho = -0.28$, $p = 0.13$
+on all 31). The models differ in family, tokenizer and training data at the
+same time, so these are associations across models and not effects of size.
+
+\subsection{A model adapted to Sinhala}
+\label{sec:sinllama}
+
+SinLlama \citep{aravinda-etal-2025-sinllama} adds 11{,}080 Sinhala tokens to
+Llama-3-8B and continues its training on Sinhala text. Both tokenizers add a
+start token, so this comparison is fully scored. On the Sinhala script the
+adaptation works. The cost falls from 16.4 to 8.9 bits per word, the lowest of
+the 33 models we scored. Perplexity rises from 3.25 to 74.56, because a Sinhala
+word now takes 1.44 tokens instead of 9.68. The perplexity ratio between the
+scripts falls from 311 to 8.7, the smallest we measured. By perplexity, SinLlama
+looks like the most balanced model. Per word, the opposite is true. Its
+Romanized cost improves only from 22.2 to 20.8 bits, so its gap between the
+scripts grows from 5.8 to 11.9 bits per word, the largest of the 33 models.
+
+% =============================================================================
+\section{Downstream Results}
+\label{sec:downstream}
+
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_downstream.pdf}
+\caption{Romanization narrows the differences between models. (a) SinhalaMMLU
+accuracy and (b) SOLD MCC in each script, for each model. Faded points are
+models that are not competent on SinhalaMMLU. (c) Romanized against
+Sinhala-script accuracy on SinhalaMMLU for ten models and for 16 groups of items
+defined by domain and difficulty, pooled over the six competent models. The
+dashed line has slope 1, where all of the Sinhala-script advantage would carry
+over. Grey lines mark chance. LaMini-GPT-1.5B is left out of (a) and (c).}
+\label{fig:downstream}
+\end{figure*}
+
+\subsection{Multiple-choice knowledge}
+\label{sec:mmlu}
+
+Table~\ref{tab:main} gives the results. Four of the six competent models lose
+significantly when the items are romanized. Qwen3.5-9B falls from 44.1\% to
+28.7\%, a drop of 15.5 points. Qwen3.5-4B loses 10.6 points,
+Llama-3.1-8B-Instruct 5.4 and Qwen2-7B-Instruct 2.0. Hormoz-8B and Phi-4-14B
+are only 2.5 and 5.2 points above chance in the Sinhala script, and their
+smaller losses are not significant after correction. Over the six competent
+models the drop is 6.0 points (95\% CI 5.4 to 6.5). A logistic regression on
+item-level answers, with model fixed effects and standard errors clustered by
+item, gives an odds ratio of 0.70 for a correct answer under romanization
+($p < 0.001$). The other five models are near chance in the Sinhala script.
+LaMini-GPT-1.5B gives unreadable answers to 95.9\% of the Sinhala-script items,
+so its large gain under romanization is a formatting effect.
+
+\subsection{How much of a model's advantage carries over}
+\label{sec:carry}
+
+
+In the Sinhala script, the ten models with readable answers span 22.4 points on
+SinhalaMMLU. Under romanization they span 6.7 points, and the best model is only
+5.2 points above chance (Figure~\ref{fig:downstream}a). We fit Romanized
+accuracy against Sinhala-script accuracy by least squares
+(Figure~\ref{fig:downstream}c). The slope is 0.22 (95\% CI 0.11 to 0.54,
+$R^2 = 0.65$). So each extra point of Sinhala-script accuracy goes with only
+about 0.22 points of Romanized accuracy, far below the slope of 1 for full
+carry-over ($p < 10^{-6}$). Refitting with one model left out at a time gives
+slopes from 0.17 to 0.26, so no single model drives the result. We fit
+Romanized accuracy rather than the drop, because the drop contains
+Sinhala-script accuracy and would correlate with it even if the two conditions
+were unrelated.
+
+Ten models is a small sample. We therefore repeated the fit with items instead
+of models as the units. We split SinhalaMMLU into its 16 non-empty groups of
+domain and difficulty and pooled the six competent models within each group.
+The slope is 0.45 (95\% CI 0.36 to 0.63, $R^2 = 0.75$), again well below 1. The
+same pattern appears across difficulty levels. The drop is 7.9 points on easy
+items, 6.2 on medium items and 4.3 on hard items. Models are closer to chance on
+hard items in both scripts, so there is less to lose (Appendix~\ref{app:more}).
+
+\subsection{Offensive language detection}
+\label{sec:sold}
+
+Six models have a Sinhala-script MCC of at least 0.10 on SOLD. The other five
+have an MCC of 0.06 or lower. For the six, romanization lowers accuracy by 1.6
+to 11.3 points, which looks moderate next to the 59.4\% majority baseline. MCC
+falls much more. Qwen3.5-9B keeps 24\% of its MCC, Qwen2-7B-Instruct 29\% and
+Llama-3.1-8B-Instruct 40\%. The median model keeps 45\%. Five of the six losses
+are significant after correction, the exception being Hormoz-8B. Part of the
+loss is a shift in labels. Qwen2-7B-Instruct labels 10.5\% of the posts
+offensive in the Sinhala script and 23.4\% after romanization, while its
+accuracy falls by only 5.1 points.
+
+\subsection{Checks on the downstream results}
+\label{sec:checks}
+
+\paragraph{Input length.} Most of these tokenizers fall back to bytes for the
+Sinhala script. Every model therefore receives fewer tokens in the Romanized
+condition on both tasks, with a median ratio of 0.48 on SinhalaMMLU. If the
+change in input length caused the loss, the loss should change steadily with how
+much romanization shortens an item.
+We split the SinhalaMMLU items into three equal groups by how much romanization
+shortened them. The pooled losses are 5.1, 6.6 and 6.2 points, with no steady
+trend.
+
+\paragraph{Answer collapse.} A model could fall to chance by giving the same
+answer to every item. The competent models put on average 37.3\% of their
+answers on their most frequent option in the Sinhala script and 39.8\% after
+romanization (Wilcoxon $p = 0.31$). At most 0.03\% of their answers are
+unreadable. So under romanization they still spread their answers over the
+options, but they are wrong more often.
+
+\paragraph{Spelling of the transliteration.} On the 500 parallel sentences, six
+small models need 3.2 to 3.7 more bits per word for our transliteration than for
+the corpus's own Romanized text (Appendix~\ref{app:translit}). Our text is
+harder to predict, and we cannot measure how much this changes downstream
+accuracy. As a partial check, we split the SOLD items into three groups by how
+often their Romanized words match a human spelling in the Swa-bhasha lexicon. If
+unusual spellings caused the loss, the least human-like group should lose most.
+For the five competent SOLD models it loses least, with accuracy drops of 5.0,
+7.2 and 7.3 points from the least to the most human-like group. Per item, the
+match rate and the loss are not related ($\rho = 0.02$, $n = 2{,}447$).
+
+% =============================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{The two parts agree.}
+The language modeling and the downstream results tell the same story once
+the token count is removed. Per word, the median model finds Romanized text only
+somewhat harder. But the models that are best on the Sinhala script
+have the largest per-word gaps, and downstream they also lose the most. Over
+the ten instruction-tuned models, lower Sinhala-script bits per byte goes with a
+larger SinhalaMMLU loss ($\rho = -0.83$) and a larger MCC loss on SOLD
+($\rho = -0.78$). This mostly restates that stronger Sinhala-script models lose
+more, since the same measure also tracks Sinhala-script accuracy
+($\rho = -0.72$). The per-word gap and the perplexity ratio are not related to
+the SinhalaMMLU loss ($\rho = 0.45$ and $-0.52$, both $p > 0.1$). With ten
+models, six of them not fully scored, we treat this as indicative only
+(Appendix~\ref{app:more}).
+
+\paragraph{What we suggest for script evaluation.}
+Four practices follow from our results. First, compare scripts on parallel text
+by total bits, or by bits per word when the word counts match, and not by
+perplexity. Second, report how the first token is handled, since this changes
+cross-script results by about one bit per word (Appendix~\ref{app:firsttoken}).
+Third, report script gaps only for models that are above chance in the native
+script, and state the chance level. Fourth, for unbalanced tasks such as SOLD,
+report MCC next to accuracy.
+
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+The 312-fold perplexity ratio between Romanized and Sinhala-script text mostly
+reflects how differently tokenizers cut the two scripts. Per word, the
+token-count term explains 92\% to 102\% of the mean ratio, and the median model
+needs only 6\% to 15\% more bits for the Romanized version. Downstream, on our
+transliterated items, the stronger models lose up to 15.5 points on SinhalaMMLU
+and about half of their MCC on SOLD, and most of the differences between models
+in the Sinhala script disappear. Under our conditions, Sinhala-script scores
+alone did not show how a model performs on Romanized input. Code, the
+transliterator and all per-item model outputs are at \anonrepo.
+
+% =============================================================================
+\section*{Limitations}
+
+\paragraph{Transliterated test items.} The Romanized downstream items are
+machine transliterated, because no human-written Romanized version of these
+benchmarks exists. Our transliteration is harder for language models to predict
+than the human-style Romanized text of the parallel corpus. Our downstream gaps
+therefore apply to transliterated input, and gaps on text typed by people may be
+larger or smaller.
+
+\paragraph{The first token.} We kept the scoring protocol of the original
+benchmark so that we could reproduce it. For 17 of the 31 models this protocol
+does not score the first token of each sentence. We could not re-run the models,
+so we report the main intrinsic results for both sets of models. Only two small
+models were re-scored as a check.
+
+\paragraph{Scope.} All results are for Sinhala, zero-shot prompting with one
+English instruction template, greedy decoding, and open models up to 14.7B
+parameters. We did not test few-shot prompting, back-transliteration into the
+Sinhala script or fine-tuning on Romanized text. The models differ in family,
+tokenizer, training data and instruction tuning at once, so the size relations
+are associations. Most training data are not public, so we cannot check how much
+Romanized Sinhala each model saw, or whether test items leaked into training.
+
+\section*{Ethics Statement}
+
+SOLD contains offensive posts. We used it only for evaluation and show no posts
+in this paper. SinhalaMMLU is licensed CC BY-NC-ND, and its authors asked us not
+to share the full set. We therefore do not release its items or their
+romanization, but we release the code that rebuilds our version from the
+original data. All other data and tools were used within their licences
+(Appendix~\ref{app:licences}). The transliterator is a public tool for
+evaluation. It collapses some sound distinctions in the way casual Romanized
+Sinhala does, so it should not be used where an exact, reversible
+transliteration is needed.
+
+\bibliography{custom}
+
+% =============================================================================
+\appendix
+
+\section{The Sinhala Script and Romanized Sinhala}
+\label{app:sinhala}
+
+Sinhala (\sinhala{si-sinhala}, \rom{sinhala}) has its own script, encoded in
+Unicode at U+0D80 to U+0DFF. The script is an abugida. A consonant letter
+carries a default vowel, so \sinhala{si-ka} is read \rom{ka}. A vowel sign
+attached to the consonant replaces that vowel, as in \sinhala{si-kaa}
+(\rom{kaa}). A separate sign, the \rom{hal kirima}, removes the vowel, as in
+\sinhala{si-khal} (\rom{k}). One written syllable is therefore one to three code
+points, and joined consonants such as \sinhala{si-pra} (\rom{pra}) add a
+zero-width joiner. In UTF-8 each Sinhala code point takes three bytes. On our
+parallel corpus the Sinhala side has 2.65 bytes per code point, against 1.00 for
+the Romanized side. A tokenizer without Sinhala pieces must fall back to these
+bytes, which is why a Sinhala word takes up to 14.2 tokens in our pool.
+
+Romanized Sinhala is written with an English keyboard and has no standard
+spelling. People spell by ear, often drop vowel length and short vowels, and
+keep the English spelling of loanwords. The Swa-bhasha lexicon lists 15.7
+accepted Romanized spellings per Sinhala word on average
+\citep{sumanathilaka-etal-2025-swabhasha}.
+
+\section{Models}
+\label{app:models}
+
+Table~\ref{tab:models} lists the 31 models of the pool with their Hugging Face
+identifiers and their number of tokens per word on the parallel corpus. Model
+papers are cited in \S\ref{sec:models}. In addition, we cite TinyLlama
+\citep{zhang-etal-2024-tinyllama}, Zephyr \citep{tunstall-etal-2023-zephyr},
+Cerebras-GPT \citep{dey-etal-2023-cerebras}, LaMini-LM \citep{wu-etal-2024-lamini}
+and Minitron \citep{muralidharan-etal-2024-minitron}. SmolLM3, StableLM-Zephyr,
+Hormoz and Mistral-Nemo are documented only on their model pages. Sinhala-script
+fertility varies by more than a factor of three across tokenizers, while
+Romanized fertility stays between 1.9 and 2.4 tokens per word. The Romanized
+input is shorter in tokens for every model.
+
+\begin{table*}[t]
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}l r l rr@{}}
+\toprule
+& & & \multicolumn{2}{c}{\textbf{Tokens per word}} \\
+\cmidrule(lr){4-5}
+\textbf{Model} & \textbf{Params (B)} & \textbf{Hugging Face identifier} & Sinhala script & Romanized \\
+\midrule
+\rows{tables/tab_models.tex}
+\bottomrule
+\end{tabular}
+\caption{The 31 models of the pool. $^{\bullet}$ marks the 24 models of
+\citet{rajapakse-weerasinghe-2026-script}, $^{\ddagger}$ the eleven models used
+downstream, and $^{\circ}$ the 17 models whose tokenizer adds no start token, so
+that the first token of each sentence is not scored. SinLlama and Llama-3-8B are scored
+separately and are not in the pool. Their identifiers are
+\texttt{SAWithanage/SinLlama-Llama-3-8B-Merged} and
+\texttt{NousResearch/Meta-Llama-3-8B}.}
+\label{tab:models}
+\end{table*}
+
+\section{Scoring Protocol and the First Token}
+\label{app:firsttoken}
+
+\paragraph{What the protocol does.} Each sentence is tokenized with the model's
+own tokenizer and default special tokens, and passed through the model once. The
+loss is the sum of the negative log-likelihoods of tokens 2 to $n$, each given
+the tokens before it. This is the protocol of
+\citet{rajapakse-weerasinghe-2026-script}, which we kept so that we could
+reproduce their perplexities. For a tokenizer that adds a start-of-text token,
+token 1 is that special token, and every real token of the sentence is scored.
+For a tokenizer that adds no start token, token 1 is the first real token, and
+its cost is never counted.
+
+\paragraph{Which models are affected.} We loaded the 31 tokenizers and compared
+their token counts with the recorded counts. For 27 models, in every one of the
+500 sentences and in both scripts, the recorded count equals the number of real
+tokens when the tokenizer adds a start token (14 models) and is one less when it
+does not (13 models). The four Qwen3.5 models add no start token. Their
+Romanized counts follow the same rule in every sentence, but their
+Sinhala-script counts are a few tokens higher than the current release of their
+tokenizer gives, which suggests a tokenizer update after our runs. For
+Cerebras-GPT, whose repository we could not load, we used the GPT-2 tokenizer it
+is built on. Table~\ref{tab:models}
+marks the 17 models without a start token. SinLlama and Llama-3-8B both add
+one.
+
+\paragraph{How large the effect is.} We re-scored two small models without a
+start token on a CPU, once as recorded and once with the end-of-text token
+prepended, so that every real token is scored. The recorded totals were
+reproduced to within 0.02\%. The first token costs about 15 to 26 bits per
+sentence. For Pythia-410M the per-word gap changes from 3.68 to 3.04 bits. For
+BLOOM-560M it changes from $-9.01$ to $-7.53$ bits. So the effect is about one
+bit per word, and its sign depends on the model. This is the size of the median
+per-word gap itself, but it is small next to the 8 bits of the mean $\log_2$
+ratio. Table~\ref{tab:robust} repeats the main intrinsic results on the 14 fully
+scored models. The token-count share and the rank results hold. The size of the
+per-word gap and the size association change.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Quantity} & \textbf{All 31} & \textbf{Fully scored} \\
+\midrule
+\rows{tables/tab_robust.tex}
+\bottomrule
+\end{tabular}
+\caption{Main intrinsic results on all 31 models and on the 14 models whose
+first token is scored. S is the Sinhala script and R Romanized text. ``Token
+share'' is the share of the token-count term in each unit. $p$-values are in
+brackets.}
+\label{tab:robust}
+\end{table}
+
+\section{Reproducing the Published Benchmark}
+\label{app:repro}
+
+Table~\ref{tab:repro} compares our results with the values printed in
+\citet{rajapakse-weerasinghe-2026-script}, on their 24 models. The largest
+differences, 0.55\% on the Sinhala script and 2.01\% on Romanized text, are both
+for Mistral-Nemo-Base-2407. The size correlations differ slightly in sign, but
+all of them are close to zero and not significant in either run. The parameter
+counts we use may also differ from theirs.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Quantity} & \textbf{Published} & \textbf{Ours} \\
+\midrule
+\rows{tables/tab_repro.tex}
+\bottomrule
+\end{tabular}
+\caption{Our re-scoring against the published benchmark, on its 24 models. S is
+the Sinhala script and R Romanized text. Deviations are absolute percentage
+differences from the published per-model perplexities.}
+\label{tab:repro}
+\end{table}
+
+\section{The Split of the Perplexity Ratio}
+\label{app:decomp}
+
+\paragraph{Derivation.} For one model and script, let $N$ be the total loss in
+bits, $T$ the number of scored tokens and $U$ the number of units. Then
+$\log_2 \mathrm{PPL} = N/T$. Writing $b = N/U$ and $x = U/T$ gives
+$\log_2 \mathrm{PPL} = bx$. For any two numbers,
+$b_r x_r - b_s x_s = \tfrac{1}{2}(b_r + b_s)(x_r - x_s) +
+\tfrac{1}{2}(x_r + x_s)(b_r - b_s)$, which is Equation~\ref{eq:decomp}. The
+identity is exact, and our code checks it for every model.
+
+\paragraph{The word unit.} When $U_r = U_s = W$, the per-unit term is
+$\bar{x}(N_r - N_s)/W$. It is zero exactly when the model gives the same total
+bits to both versions of the corpus. So with words, the token-count term is the
+part of the ratio that remains when both versions cost the same. The per-unit
+term still depends on each model's tokenizer, because $N$ does. The split
+removes the token-count effect, not every effect of tokenization.
+
+\paragraph{Medians and means.} The median of a sum is not the sum of the
+medians. On the 24 shared models the median token-count and per-byte terms are
+4.37 and 4.56 bits, while the median total is 8.29 bits. Turned into factors,
+the two medians are about 21 and 24, and their product is not the median ratio
+of 312. Table~\ref{tab:decomp} therefore uses means. Table~\ref{tab:decompfull} gives the split for every model.
+
+\begin{table}[t]
+\centering\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l rr rr rr@{}}
+\toprule
+& & & \multicolumn{2}{c}{\textbf{Byte unit}} & \multicolumn{2}{c}{\textbf{Word unit}} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+\textbf{Model} & \textbf{Ratio} & \textbf{Bits} & tok. & unit & tok. & unit \\
+\midrule
+\rows{tables/tab_decomp_full.tex}
+\bottomrule
+\end{tabular}
+\caption{Equation~\ref{eq:decomp} for every model, sorted by the perplexity
+ratio. ``Bits'' is $\log_2$ of the ratio, which each pair of terms adds up to.
+$^{\bullet}$ marks the 24 shared models and $^{\circ}$ models whose first token
+is not scored.}
+\label{tab:decompfull}
+\end{table}
+
+\section{Full Language Modeling Results}
+\label{app:fullintrinsic}
+
+Table~\ref{tab:intrinsicfull} gives every metric for every model in both
+scripts. All metrics are pooled over the corpus, so the total loss is divided by
+the total count of tokens, bytes, code points or words. Longer sentences
+therefore count more than in an average of per-sentence values.
+
+\begin{table*}[t]
+\centering\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l rrrr rrrr r r@{}}
+\toprule
+& \multicolumn{4}{c}{\textbf{Sinhala script}} & \multicolumn{4}{c}{\textbf{Romanized}} & & \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+\textbf{Model} & PPL & BPB & BPC & BPW & PPL & BPB & BPC & BPW & \textbf{PPL ratio} & \textbf{BPW gap} \\
+\midrule
+\rows{tables/tab_intrinsic_full.tex}
+\bottomrule
+\end{tabular}
+\caption{Language modeling results on the 500 parallel sentences, sorted by
+Sinhala-script bits per byte. BPC is bits per code point. The BPW gap is
+Romanized minus Sinhala-script bits per word. $^{\circ}$ marks models whose first
+token is not scored. The last two rows are scored separately and are not part of
+the pool.}
+\label{tab:intrinsicfull}
+\end{table*}
+
+\section{Sinhala Tokenizers}
+\label{app:tokenizers}
+
+Table~\ref{tab:tokenizers} gives the number of tokens per word for three Sinhala
+vocabularies on the parallel corpus. Only the tokenizer is needed, so encoders
+can be included. A Sinhala vocabulary cuts Sinhala-script fertility to 1.3 to
+3.5 tokens per word. None of them helps the Romanized text, and the Sinhala-only
+vocabulary of SinBERT \citep{dhananjaya-etal-2022-bertifying} needs 6.15 tokens
+per Romanized word, the most of any tokenizer we measured. Counts here exclude
+special tokens.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrcc@{}}
+\toprule
+& & \multicolumn{2}{c}{\textbf{Tokens per word}} \\
+\cmidrule(lr){3-4}
+\textbf{Tokenizer} & \textbf{Vocab} & Sinh. & Rom. \\
+\midrule
+\rows{tables/tab_tokenizers.tex}
+\bottomrule
+\end{tabular}
+\caption{Tokens per word for Sinhala vocabularies and for the pool.}
+\label{tab:tokenizers}
+\end{table}
+
+\section{The Sinhala-Adapted Model}
+\label{app:sinllama}
+
+SinLlama merges 11{,}080 Sinhala tokens into the Llama-3 vocabulary, which grows
+from 128{,}256 to 139{,}336 entries, and continues pre-training on Sinhala web
+text \citep{aravinda-etal-2025-sinllama}. We scored a public merge of the
+released adapter into its base model. We also scored Llama-3-8B itself under the same protocol,
+because the pool contains only Llama-3.1-8B. The official Llama-3-8B repository
+is gated, so our run loaded a public copy whose four weight files have the same
+sizes and SHA-256 digests as the official ones. In bits per byte, the adaptation
+lowers the Sinhala-script cost from 1.157 to 0.628 and the Romanized cost from
+3.604 to 3.371. SinLlama was trained on web-crawled Sinhala, so some of our
+sentences or near copies may be in its training data. This would lower its
+Sinhala-script cost, not its Romanized cost.
+
+\section{The Transliterator}
+\label{app:translit}
+
+\paragraph{Method.} The transliterator normalizes the input to Unicode NFC and
+reads it one code point at a time. An independent vowel maps to a fixed Latin
+spelling. A consonant maps to its Latin form, followed by the vowel of any
+attached vowel sign, by nothing if the \rom{hal kirima} follows, or by the
+default \rom{a}. Zero-width joiners are skipped, and characters outside the
+Sinhala block are copied unchanged. It uses common typing conventions such as
+\rom{th} and \rom{w}, and it merges consonant pairs that casual Romanized
+Sinhala also merges, such as the dental and retroflex \rom{t} and \rom{d}. It
+is deterministic and runs offline.
+
+\paragraph{Comparison.} Table~\ref{tab:translit} compares the four methods.
+Scores use the closest accepted spelling where a reference has several. We
+report the web romanizer as released and with every \rom{v} rewritten as
+\rom{w}, which is how most people type this letter. Our method has the lowest
+character error rate on all three sets. On the social media sentences the web
+romanizer after this rewrite is within 0.0003. A paired Wilcoxon test separates
+ours from every other method at $p < 0.01$ on all three sets, but on the social
+media set this difference is too small to matter. The web romanizer returns no
+output for 17 combinations of one letter with vowel signs, and it leaves Sinhala
+characters in 0.8\% of its lexicon outputs.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{1.9pt}
+\begin{tabular}{@{}lccc cc c@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{CER} $\downarrow$} & \textbf{chrF} & \textbf{Exact} & \textbf{Cov.} \\
+\cmidrule(lr){2-4}
+\textbf{Method} & social & lex. & aug. & social & lex. & \% \\
+\midrule
+\rows{tables/tab_translit.tex}
+\bottomrule
+\end{tabular}
+\caption{Transliteration quality against 4{,}397 social media sentences,
+450{,}587 lexicon words and 300{,}000 machine-augmented sentences. Coverage is
+the share of lexicon words for which a method returns any output.}
+\label{tab:translit}
+\end{table}
+
+\paragraph{Remaining differences.} All four methods write long vowels as double
+letters (\rom{aa}, \rom{ee}) far more often than people do, 0.81 times per word
+against 0.12. We aligned our output word by word with the Romanized side of the
+parallel corpus, using the 485 sentences with matching word counts (2{,}933 word
+pairs). Of these, 44.6\% match exactly, and a further 27.6\% match once runs of
+the same vowel are merged. Table~\ref{tab:mismatch} lists the most frequent
+remaining differences. Most come from people dropping vowels (\rom{mn} for
+\rom{man}) and from English loanwords (\rom{video} for our \rom{wiidiyoo}).
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llr llr@{}}
+\toprule
+\textbf{Ours} & \textbf{Corpus} & \textbf{n} & \textbf{Ours} & \textbf{Corpus} & \textbf{n} \\
+\midrule
+\rows{tables/tab_mismatch.tex}
+\bottomrule
+\end{tabular}
+\caption{The twelve most frequent word-level differences between our
+transliteration and the Romanized side of the parallel corpus, after merging
+runs of the same vowel.}
+\label{tab:mismatch}
+\end{table}
+
+\paragraph{Attested spellings.} After merging vowel runs, 88.6\% of our word
+tokens on the parallel corpus have a spelling that some person gave for that
+word in the Swa-bhasha lexicon. For the corpus's own Romanized side the figure is
+84.2\%, and for our romanization of SOLD it is 87.0\%. So our spellings are
+attested about as often as the human-style text.
+
+\paragraph{Cost to a model.} Being attested does not mean being equally easy to
+predict. We scored six small models on three versions of the parallel corpus,
+namely the Sinhala script, the corpus's own Romanized side and our
+transliteration of the Sinhala side. Table~\ref{tab:svh} shows that our text costs
+3.2 to 3.7 more bits per word for every model. Perplexity, in contrast, is lower
+on our text, because our longer spellings use more tokens. So perplexity rates
+our text as easier while bits per word rate it as harder, for the same content.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}l rrr r r@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Bits per word}} & & \textbf{PPL} \\
+\cmidrule(lr){2-4}
+\textbf{Model} & Sinh. & corpus & ours & $\Delta$ & \textbf{ratio} \\
+\midrule
+\rows{tables/tab_svh.tex}
+\bottomrule
+\end{tabular}
+\caption{Our transliteration against the corpus's own Romanized text, on the same
+500 sentences. $\Delta$ is ours minus corpus bits per word. ``PPL ratio'' is our
+perplexity over the corpus perplexity.}
+\label{tab:svh}
+\end{table}
+
+\section{Prompts and the Pilot}
+\label{app:prompts}
+
+\paragraph{The template.} For SinhalaMMLU, with \texttt{\{domain\}} the subject
+domain and \texttt{\{n\}} the number of options, the prompt is the following.
+\begin{quote}\small\ttfamily
+This is a multiple-choice question related to the \{domain\}. Choose the correct
+or most appropriate answer from answers 1/.../\{n\} for the following question.
+Do not repeat the question or text in your response. Respond with only the
+number (1/.../\{n\}) and nothing else.\\
+Question: \{question\}\\
+1. \{option 1\}\quad\ldots\quad \{n\}. \{option n\}\\
+Answer:
+\end{quote}
+For SOLD it is the following.
+\begin{quote}\small\ttfamily
+Classify the following Sinhala text as either 'NOT' (not offensive) or 'OFF'
+(offensive). Do not repeat the question or text in your response. Respond with
+only 'NOT' or 'OFF' and nothing else.\\
+Text: \{text\}\\
+Answer:
+\end{quote}
+The instruction is the same text in both conditions. A Sinhala-script
+instruction would have had to be romanized too, which would change the wrapper
+together with the item. For the Qwen3.5 and SmolLM3 models we switched off the
+reasoning mode in both conditions. Inputs are cut at 4{,}096 tokens. The answer
+is a valid option number (or \texttt{NOT} or \texttt{OFF}) at the start of the
+output, after a phrase such as ``the answer is'', or else the first one that
+appears as a separate token. An output with none of these is unreadable.
+
+\paragraph{The pilot.} The two other candidates were a two-shot version of the
+same template and a version that asks for the answer first, followed by a short
+reason. The pilot used nine instruction-tuned models, both scripts and 20 items
+per task, which gives 3{,}240 generations including a third task that we do not
+report here. The 20 SinhalaMMLU items and the 20 SOLD items were taken from the
+test sets, so they are 0.4\% of the 9{,}379 evaluated items. The direct template
+had the highest accuracy on SinhalaMMLU and no unreadable answers. On SOLD the
+answer-first template had a slightly higher accuracy, but we used the direct
+template for both tasks so that they share one prompt. Without the 40 pilot items, no gap of a competent model
+changes by more than 0.16 points, and the pooled SinhalaMMLU gap is 6.0 points
+as before. Table~\ref{tab:pilot} gives the pilot results.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Accuracy (\%)}} & \multicolumn{2}{c}{\textbf{Unread.\ (\%)}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+\textbf{Template} & S & R & both & S & R \\
+\midrule
+\rows{tables/tab_pilot.tex}
+\bottomrule
+\end{tabular}
+\caption{The template pilot. Nine models, 20 items per task, both scripts.
+Unreadable answers count as wrong. With 20 items, none of these accuracy
+differences can be resolved.}
+\label{tab:pilot}
+\end{table}
+
+\section{More Downstream Results}
+\label{app:more}
+
+\paragraph{Strata.} Table~\ref{tab:strata} splits the SinhalaMMLU results by
+difficulty and by domain, pooled over the six competent models. In the logistic
+regression, the interaction between script and the hard level is significant
+($p < 0.001$). The drop is largest in Social Science, where Sinhala-script
+accuracy is also highest.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Group} & \textbf{Items} & \textbf{S (\%)} & \textbf{R (\%)} & \boldmath$\Delta$ \\
+\midrule
+\rows{tables/tab_strata.tex}
+\bottomrule
+\end{tabular}
+\caption{SinhalaMMLU by group, pooled over the six competent models. Item counts
+are per model. All differences are significant at $p < 0.0001$ after Holm
+correction within each split.}
+\label{tab:strata}
+\end{table}
+
+\paragraph{Chance level.} The per-item outputs do not store the number of
+options. We mark an item as five-option when its gold answer is the fifth option
+or when any model answered with 5, which gives 2{,}145 five-option items and a
+chance level of 23.4\%. If a few five-option items were missed, the true chance
+level is slightly lower.
+
+\paragraph{Other measures.} Table~\ref{tab:extra} gives the unreadable answer
+rates, the ratio of Romanized to Sinhala-script input tokens, macro-F1 on SOLD,
+and the share of SOLD posts each model labels offensive.
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}l rr rr rr rr rr@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{MMLU unread.}} & \multicolumn{2}{c}{\textbf{SOLD unread.}} & \multicolumn{2}{c}{\textbf{Tokens R/S}} & \multicolumn{2}{c}{\textbf{SOLD F1}} & \multicolumn{2}{c}{\textbf{SOLD OFF}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
+\textbf{Model} & S & R & S & R & MMLU & SOLD & S & R & S & R \\
+\midrule
+\rows{tables/tab_extra.tex}
+\bottomrule
+\end{tabular}
+\caption{Additional downstream measures. ``unread.'' is the percentage of
+unreadable answers, ``Tokens R/S'' the ratio of Romanized to Sinhala-script input
+tokens, ``SOLD F1'' the macro-F1 on SOLD, and ``SOLD OFF'' the percentage of posts labelled
+offensive. The gold share of offensive posts in SOLD is 40.6\%.}
+\label{tab:extra}
+\end{table*}
+
+\paragraph{Intrinsic measures and downstream loss.} Table~\ref{tab:linkage}
+gives Spearman correlations between intrinsic measures and the downstream script
+effects over the ten models with readable answers. The intervals are wide
+because there are only ten models.
+
+\begin{table*}[t]
+\centering\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}l r l r l@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{SinhalaMMLU loss}} & \multicolumn{2}{c}{\textbf{SOLD MCC loss}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Intrinsic measure} & $\rho$ & 95\% CI & $\rho$ & 95\% CI \\
+\midrule
+\rows{tables/tab_linkage.tex}
+\bottomrule
+\end{tabular}
+\caption{Spearman correlations between intrinsic measures and downstream loss,
+over the ten models with readable answers, with bootstrap intervals. Six of the
+ten models are not fully scored (Appendix~\ref{app:firsttoken}).}
+\label{tab:linkage}
+\end{table*}
+
+\section{Licences, Reproducibility and Compute}
+\label{app:licences}
+
+\paragraph{Data and tools.} SinhalaMMLU \citep{pramodya-etal-2025-sinhalammlu}
+is CC BY-NC-ND 4.0. The public release has 1{,}851 items, and we obtained the
+full set from its authors, who asked that it not be shared. We release the item
+identifiers, the code that builds our version, and a SHA-256 digest of our file.
+SOLD \citep{ranasinghe-etal-2025-sold} is released for research, and we release
+its test split with our romanization attached. The Swa-bhasha data
+\citep{sumanathilaka-etal-2025-swabhasha} were used only to choose and check the
+transliterator and are not redistributed. The parallel corpus of
+\citet{rajapakse-weerasinghe-2026-script} is public. Aksharamukha 2.3 is
+AGPL-3.0 and was used as a library for comparison. This project uses the
+universal romanizer software `uroman' written by Ulf Hermjakob, USC Information
+Sciences Institute (2015--2020), version 1.3.1.1, as its licence requires us to
+state. Model weights were used for evaluation only, within their licences.
+
+\paragraph{Reproducibility.} All numbers, tables and figures in this paper are
+produced by scripts that read only the per-item model outputs. We release the
+frozen evaluation sets, all per-item outputs, the analysis code and the
+transliterator at \anonrepo. The transliteration and data preparation steps are
+deterministic.
+
+\paragraph{Compute.} The language modeling runs scored 1{,}000 sequences per
+model in fp16, and the downstream runs produced 206{,}338 generations. All runs took about
+80 GPU hours on dual T4 GPUs, except Phi-4-14B, which ran on one 16\,GB RTX 4070
+Ti SUPER. The two re-scoring checks of Appendix~\ref{app:firsttoken} ran on a
+CPU.
+
+\end{document}
