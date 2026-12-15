@@ -28,8 +28,8 @@ No number is typed by hand.
 | File | What it does |
 |---|---|
 | `scripts/make_assets.py` | Reads the per-item outputs in `results/` and the frozen analysis in `paper/analysis/out/`, writes `data/numbers.json`, every table body in `tables/` and every figure in `figures/` |
-| `scripts/figures.py` | The three plotted figures (Figure 1 is TikZ in `main.tex`) |
-| `scripts/verify_paper.py` | Checks 94 numbers quoted in `main.tex` against `data/numbers.json` |
+| `scripts/figures.py` | The plotted figures, one PDF per panel for Figures 2 and 4 (Figure 1 is TikZ in `main.tex`) |
+| `scripts/verify_paper.py` | Checks 91 numbers quoted in `main.tex` against `data/numbers.json` |
 | `scripts/check_start_token.py` | Loads the 31 tokenizers and checks which ones add a start token, against the recorded token counts. Writes `data/start_token_check.json` |
 | `scripts/rescore_with_start_token.py` | CPU re-scoring of a model with a start token prepended. Writes `data/rescore_<model>.json` (run for Pythia-410M and BLOOM-560M) |
 

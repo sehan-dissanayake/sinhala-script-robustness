@@ -3,6 +3,23 @@
 The paper was written again from scratch. Global PIQA and the mixed-script
 condition were dropped. Every number was recomputed from `results/`.
 
+## Second round (author feedback)
+
+- The first-token issue is now framed as a protocol choice with a robustness
+  check (the "start-token subset"), stated once in Section 4.1. It is removed
+  from the figures, from Table 1 and from most of the text. It still appears in
+  the Limitations, the evaluation advice in Section 6, and Appendix C.
+- Shares above 100% are explained where they first appear (Section 4.4, Table 1
+  and Figure 2 captions). The abstract and conclusion say "more than 90%".
+- "Code point" is replaced by "Unicode character", defined in Section 4.1.
+- Singlish footnote added to separate it from Colloquial Singapore English.
+- Sections 2, 3, 4 and 5 now open with a short paragraph before the first
+  subsection.
+- Figures 2 and 4 use subcaption, and the text refers to panels by label.
+- Paragraphs ending in a single word were reworded. All subsection headings fit
+  on one line.
+- Ethics statement removed. The SOLD note moved to Appendix L.
+
 ## New problem found while re-checking: the first token
 
 The intrinsic notebooks follow the protocol of Rajapakse and Weerasinghe, which
