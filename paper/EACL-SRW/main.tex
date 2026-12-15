@@ -699,27 +699,26 @@ transliterator and all per-item model outputs are at \anonrepo.
 % =============================================================================
 \section*{Limitations}
 
-\paragraph{Transliterated test items.} The Romanized downstream items are
-machine transliterated, because no human-written Romanized version of these
-benchmarks exists. Our transliteration is harder for language models to predict
-than the human-style Romanized text of the parallel corpus. Our downstream gaps
-therefore apply to transliterated input, and they may be larger or smaller for
-text that people type themselves.
+\paragraph{Transliterated test items.} No human-typed Romanized version of
+SinhalaMMLU or SOLD exists, so we built the Romanized items with our
+transliterator. Its spellings match spellings that people use about as often as
+human-typed text does (Appendix~\ref{app:translit}), but they follow one fixed
+convention, while people spell more freely. The downstream gaps therefore
+describe transliterated input. A human-typed Romanized benchmark would allow
+future work to test how far they carry over.
 
 \paragraph{Scoring protocol.} We followed the scoring protocol of the original
-benchmark so that our results can be compared with it. The size of the per-word
-gap depends on whether the first token of each sentence is scored, and we give
-it both for all 31 models and for the start-token subset
-(Appendix~\ref{app:firsttoken}).
+benchmark to keep our results comparable with it. Appendix~\ref{app:firsttoken}
+also reports the main results on the start-token subset. The findings on
+perplexity and on the token-count share hold there as well.
 
-\paragraph{Scope.} All results are for Sinhala, zero-shot prompting with one
+\paragraph{Scope.} The study covers Sinhala, zero-shot prompting with one
 English instruction template, greedy decoding, and open models up to 14.7B
-parameters. We did not test few-shot prompting, back-transliteration into the
-Sinhala script or fine-tuning on Romanized text. The models differ in family,
-tokenizer, training data and instruction tuning at once, so the size relations
-are associations. Most training data are not public, so we cannot check how much
-Romanized Sinhala each model saw, or whether test items leaked into training.
-
+parameters. Few-shot prompting, back-transliteration into the Sinhala script and
+fine-tuning on Romanized text are natural next steps. The models differ in
+family, tokenizer and training data at once, so the size relations are
+associations. The training data of most models are not public, so their exposure
+to Romanized Sinhala is not known.
 
 \bibliography{custom}
 
@@ -729,23 +728,44 @@ Romanized Sinhala each model saw, or whether test items leaked into training.
 \section{Sinhala and Romanized Sinhala}
 \label{app:sinhala}
 
-Sinhala (\sinhala{si-sinhala}, \rom{sinhala}) has its own script, encoded in
-Unicode at U+0D80 to U+0DFF. The script is an abugida. A consonant letter
-carries a default vowel, so \sinhala{si-ka} is read \rom{ka}. A vowel sign
-attached to the consonant replaces that vowel, as in \sinhala{si-kaa}
-(\rom{kaa}). A separate sign, the \rom{hal kirima}, removes the vowel, as in
-\sinhala{si-khal} (\rom{k}). One written syllable is therefore one to three
-Unicode characters, and joined consonants such as \sinhala{si-pra} (\rom{pra})
-add an invisible joining character. In UTF-8 each Sinhala character takes three
-bytes. On our parallel corpus the Sinhala side has 2.65 bytes per character,
-against 1.00 for the Romanized side. A tokenizer without Sinhala pieces must fall back to these
+\paragraph{The language.} Sinhala (\sinhala{si-sinhala}, \rom{sinhala}) is the
+native language of the Sinhalese people, the largest ethnic group of Sri Lanka
+\citep{desilva-2019-survey}. It is spoken by more than 17 million people, almost
+all of them on the island, and it is an official language of Sri Lanka together
+with Tamil. Sinhala belongs to the Indo-Aryan branch of the Indo-European
+family, so it is related to languages such as Hindi and Bengali, but it has
+developed separately on the island for a long time. In NLP it is a low-resource
+language, with far less data and fewer tools than languages such as English
+\citep{desilva-2019-survey, ranathunga-de-silva-2022-languages}.
+
+Like several South Asian languages, Sinhala has a written variety and a spoken
+variety that differ in vocabulary and grammar. Formal text, such as the exam
+questions of SinhalaMMLU, uses the written variety. Chat and social media posts,
+such as those in SOLD and in our parallel corpus, mostly follow the spoken
+variety.
+
+\paragraph{The script.} Sinhala has its own script, which descends from the
+ancient Brahmi script like most scripts of South Asia. It is encoded in Unicode
+at U+0D80 to U+0DFF. The script is an abugida. A consonant letter carries a
+default vowel, so \sinhala{si-ka} is read \rom{ka}. A vowel sign attached to the
+consonant replaces that vowel, as in \sinhala{si-kaa} (\rom{kaa}). A separate
+sign, the \rom{hal kirima}, removes the vowel, as in \sinhala{si-khal} (\rom{k}).
+One written syllable is therefore one to three Unicode characters, and joined
+consonants such as \sinhala{si-pra} (\rom{pra}) add an invisible joining
+character. In UTF-8 each Sinhala character takes three bytes. On our parallel
+corpus the Sinhala side has 2.65 bytes per character, against 1.00 for the
+Romanized side. A tokenizer without Sinhala pieces must fall back to these
 bytes, which is why a Sinhala word takes up to 14.2 tokens in our pool.
 
-Romanized Sinhala is written with an English keyboard and has no standard
-spelling. People spell by ear, often drop vowel length and short vowels, and
-keep the English spelling of loanwords. The Swa-bhasha lexicon lists 15.7
-accepted Romanized spellings per Sinhala word on average
-\citep{sumanathilaka-etal-2025-swabhasha}.
+\paragraph{Romanized Sinhala.} Typing Sinhala in Latin letters needs only a
+standard English keyboard and no special input method. Romanized Sinhala is
+therefore common in chat, comments and social media.
+It has no standard spelling. People spell by ear, often drop vowel length and
+short vowels, and keep the English spelling of loanwords. For example,
+\sinhala{si-kohomada} (``how are you'') can be typed as \rom{kohomada},
+\rom{kohomd} or \rom{kohomade}. On average, the Swa-bhasha lexicon
+\citep{sumanathilaka-etal-2025-swabhasha} lists 15.7 accepted Romanized
+spellings for each Sinhala word.
 
 \section{Models}
 \label{app:models}
