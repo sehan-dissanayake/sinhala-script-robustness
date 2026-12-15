@@ -1,0 +1,22 @@
+{
+ "unicode": {
+  "orig_nll_sum": 68408.76882640726,
+  "recorded_nll_sum": 68415.454408288,
+  "full_nll_sum": 70992.56942748604,
+  "first_token_nll_sum": 8876.530574798584,
+  "orig_bpw": 32.51828386793321,
+  "full_bpw": 33.746500116309576,
+  "first_token_bits_per_sentence": 25.612253281122356
+ },
+ "romanized": {
+  "orig_nll_sum": 49463.693005334586,
+  "recorded_nll_sum": 49470.32736825943,
+  "full_nll_sum": 55150.93306297436,
+  "first_token_nll_sum": 5138.462190628052,
+  "orig_bpw": 23.512693444102247,
+  "full_bpw": 26.216137604728928,
+  "first_token_bits_per_sentence": 14.826467840429059
+ },
+ "gap_bpw_orig": -9.00559042383096,
+ "gap_bpw_full": -7.530362511580648
+}
