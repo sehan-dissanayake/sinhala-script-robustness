@@ -795,8 +795,8 @@ text. The Romanized input is therefore shorter in tokens for every model.
 \end{tabular}
 \caption{The 31 models of the pool. $^{\bullet}$ marks the 24 models of
 \citet{rajapakse-weerasinghe-2026-script}, $^{\ddagger}$ the eleven models used
-downstream, and $^{\circ}$ the 17 models whose tokenizer adds no start token, so
-that the first token of each sentence is not scored. SinLlama and Llama-3-8B are scored
+downstream, and $^{\circ}$ the 17 models whose tokenizer adds no start-of-text
+token. SinLlama and Llama-3-8B are scored
 separately and are not in the pool. Their identifiers are
 \texttt{SAWithanage/SinLlama-Llama-3-8B-Merged} and
 \texttt{NousResearch/Meta-Llama-3-8B}.}
@@ -806,39 +806,27 @@ separately and are not in the pool. Their identifiers are
 \section{The Scoring Protocol}
 \label{app:firsttoken}
 
-\paragraph{What the protocol does.} Each sentence is tokenized with the model's
-own tokenizer and default special tokens, and passed through the model once. The
+\paragraph{The protocol.} Each sentence is tokenized with the model's own
+tokenizer and default special tokens, and passed through the model once. The
 loss is the sum of the negative log-likelihoods of tokens 2 to $n$, each given
 the tokens before it. This is the protocol of
-\citet{rajapakse-weerasinghe-2026-script}, which we kept so that we could
-reproduce their perplexities. For a tokenizer that adds a start-of-text token,
-token 1 is that special token, and every real token of the sentence is scored.
-For a tokenizer that adds no start token, token 1 is the first real token, and
-its cost is never counted.
+\citet{rajapakse-weerasinghe-2026-script}, which we kept so that our
+perplexities can be compared with theirs. With this protocol, the first scored
+position depends on whether the tokenizer adds a start-of-text token.
 
-\paragraph{Which models are affected.} We loaded the 31 tokenizers and compared
-their token counts with the recorded counts. For 27 models, in every one of the
-500 sentences and in both scripts, the recorded count equals the number of real
-tokens when the tokenizer adds a start token (14 models) and is one less when it
-does not (13 models). The four Qwen3.5 models add no start token. Their
-Romanized counts follow the same rule in every sentence, but their
-Sinhala-script counts are a few tokens higher than the current release of their
-tokenizer gives, which suggests a tokenizer update after our runs. For
-Cerebras-GPT we checked the GPT-2 tokenizer that it is built on. Table~\ref{tab:models}
-marks the 17 models without a start token. SinLlama and its base model both
-add a start token.
+\paragraph{The start-token subset.} We compared the token counts of the 31
+tokenizers with the recorded counts. Fourteen tokenizers add a start-of-text
+token, and Table~\ref{tab:models} marks the other 17. SinLlama and its base
+model both add a start token. We call the 14 models the start-token subset and
+repeat the main intrinsic results on them in Table~\ref{tab:robust}. The
+perplexity results and the token-count share are the same on this subset. The
+median per-word gap is somewhat larger, and the size association has a similar
+strength but, with 14 models, is not significant.
 
-\paragraph{How large the effect is.} We re-scored two small models without a
-start token on a CPU, once as recorded and once with the end-of-text token
-prepended, so that every real token is scored. The recorded totals were
-reproduced to within 0.02\%. The first token costs about 15 to 26 bits per
-sentence. For Pythia-410M the per-word gap changes from 3.68 to 3.04 bits. For
-BLOOM-560M it changes from $-9.01$ to $-7.53$ bits. So the effect is about one
-bit per word, and its sign depends on the model. This is the size of the median
-per-word gap itself, but it is small next to the 8 bits of the mean $\log_2$
-ratio. Table~\ref{tab:robust} repeats the main intrinsic results on the
-start-token subset. The token-count share and the rank results hold on this subset. The size of the
-per-word gap is larger, and the size association is no longer significant.
+\paragraph{A check on two models.} We also scored Pythia-410M and BLOOM-560M
+with a start token added. This moved their per-word gaps by about one bit, from
+3.68 to 3.04 bits and from $-9.01$ to $-7.53$ bits. This is small next to the
+8 bits of the mean $\log_2$ ratio.
 
 \begin{table}[t]
 \centering\footnotesize

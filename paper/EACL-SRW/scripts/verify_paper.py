@@ -115,12 +115,8 @@ CHECKS = [
     ("($\\rho = -0.72$)", f2(N["linkage"]["u_bpb~mmlu_unicode_acc"]["rho"]) == "-0.72"),
     ("($\\rho = 0.45$ and $-0.52$, both $p > 0.1$)", f2(N["linkage"]["d_bpw~mmlu_gap"]["rho"]) == "0.45" and f2(N["linkage"]["ppl_ratio~mmlu_gap"]["rho"]) == "-0.52"
      and min(N["linkage"]["d_bpw~mmlu_gap"]["p"], N["linkage"]["ppl_ratio~mmlu_gap"]["p"]) > 0.1),
-    ("changes from 3.68 to 3.04 bits", f2(N["rescore"]["Pythia-410M"]["gap_orig"]) == "3.68" and f2(N["rescore"]["Pythia-410M"]["gap_full"]) == "3.04"),
-    ("changes from $-9.01$ to $-7.53$ bits", f2(N["rescore"]["BLOOM-560M"]["gap_orig"]) == "-9.01" and f2(N["rescore"]["BLOOM-560M"]["gap_full"]) == "-7.53"),
-    ("to within 0.02\\%", max(v[k] for v in N["rescore"].values() for k in ("repro_u", "repro_r")) < 0.02),
-    ("about 15 to 26 bits per sentence", min(v[k] for v in N["rescore"].values() for k in ("first_u", "first_r")) > 14.5
-     and max(v[k] for v in N["rescore"].values() for k in ("first_u", "first_r")) < 26),
-    # transliteration
+    ("from 3.68 to 3.04 bits", f2(N["rescore"]["Pythia-410M"]["gap_orig"]) == "3.68" and f2(N["rescore"]["Pythia-410M"]["gap_full"]) == "3.04"),
+    ("from $-9.01$ to $-7.53$ bits", f2(N["rescore"]["BLOOM-560M"]["gap_orig"]) == "-9.01" and f2(N["rescore"]["BLOOM-560M"]["gap_full"]) == "-7.53"),
     ("0.182, 0.121 and 0.112", [f"{N['translit'][c + '|phonetic']['cer']:.3f}" for c in ("social_media", "swa_bhasha_words", "augmented_sentences_sample")] == ["0.182", "0.121", "0.112"]),
     ("(0.133 and 0.114)", [f"{N['translit'][c + '|web_tool_w']['cer']:.3f}" for c in ("swa_bhasha_words", "augmented_sentences_sample")] == ["0.133", "0.114"]),
     ("0.33\\% of the lexicon words", f2(100 - N["translit"]["swa_bhasha_words|web_tool_w"]["cov"]) == "0.33"),
